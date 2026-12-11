@@ -29,7 +29,7 @@ class tf1_fr(BaseService):
     MEDIAINFO_URL = 'https://mediainfo.tf1.fr/mediainfocombo/{media_id}'
     PLAYER_URL = 'https://prod-player.tf1.fr'
     BASE_URL = 'https://www.tf1.fr'
-    LICENSE_URL = "https://widevine-proxy-m.prod.p.tf1.fr/proxy"
+    LICENSE_URL = "https://dgmw.prod.p.tf1.fr/acquire"
 
     EMAIL = "YOUR_EMAIL"
     PASSWORD = "YOUR_PASSWORD"
@@ -59,7 +59,7 @@ class tf1_fr(BaseService):
         consent_ids = re.findall(r'neededConsentIds":\[(.*?)]', response)[0].replace("\"", "").split(",")
 
         player_version = re.findall(
-            rf'"playerEndpoint":"{tf1_fr.PLAYER_URL}/","version":"([^"]+)"', response
+            r'player_version=([0-9]+(?:\.[0-9]+)*)', response
         )[0]
         return api_key, consent_ids, tf1_fr.format_version(player_version)
 
@@ -114,7 +114,9 @@ class tf1_fr(BaseService):
 
     @staticmethod
     def get_keys(challenge, additional):
-        licence = requests.post(tf1_fr.LICENSE_URL, data=challenge)
+        #licence = requests.post(tf1_fr.LICENSE_URL, data=challenge)
+        licence = requests.post(additional["url_license"], data=challenge)
+
         licence.raise_for_status()
         return licence.content
 
@@ -166,17 +168,25 @@ class tf1_fr(BaseService):
             )
 
         manifest = response["delivery"]["url"]
+        additional = {}
+        additional["url_license"] = response["delivery"]["drm-server"]
+
         try:
+            #Ajout headers pour eviter 403
+            headers = {
+            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
+            }
+
             pssh_value = str(min(re.findall(
                 r'<cenc:pssh>(.+?)</cenc:pssh>',
-                requests.get(manifest).content.decode()
+                requests.get(manifest, headers=headers).content.decode()
             ), key=len))
         except:
             pssh_value = None
 
         if builtins.CONFIG.get("BASIC", False) is True:
             manifest = re.sub(r'/eyJ[^/]*/', '/<TOKEN>/', manifest)
-        return manifest, pssh_value, {}
+        return manifest, pssh_value, additional
 
     @staticmethod
     def get_episode_index(label):
